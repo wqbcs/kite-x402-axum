@@ -53,6 +53,15 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- `service` testnet smoke script refuses endpoint ports it cannot dial before
+  loading the wallet or starting payment preflight (`#211`). The port was never
+  read: `--url http://127.0.0.1:0/...` was accepted and Requests fell back to the
+  scheme default while still pointing at the loopback host, so the run talked to
+  a different listener than the one it was given, and `--url ...:abc` failed only
+  when the connection was made. Explicit ports must now be `1..=65535`; omitted
+  ports, valid ports and IPv6 literals are unchanged. The eight malformed-port
+  subcases in the new tests are refused by both `--url` and `--rpc-url` before
+  any request.
 - `service` reconciliation script rejects boolean JSON-RPC response IDs, which
   Python otherwise compares equal to numeric request ID `1` and could misreport an
   untrusted RPC response as confirmed.

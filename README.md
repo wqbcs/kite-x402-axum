@@ -796,6 +796,10 @@ python service/scripts/kite_x402_testnet_smoke.py \
 ```
 
 The script checks the challenge and payer's pieUSD balance before signing.
+Both URLs are validated before that: an explicit port must be `1..=65535`,
+because `:0` would silently become the scheme default and `:abc` would only
+fail at connect time. Omitting the port uses the scheme default, and IPv6 literals
+(`http://[::1]:8402/…`) are accepted.
 Exit code `0` and `upstream_verified: true` mean the paid HTTP response matched
 the fixture and the transaction in `PAYMENT-RESPONSE` proved the expected
 transfer on Kite testnet. Save the transaction hash from the JSON output as

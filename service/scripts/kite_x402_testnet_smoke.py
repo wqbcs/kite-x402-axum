@@ -122,6 +122,28 @@ def check_payment(http, args, private_key):
     return proof
 
 
+def port_problem(parsed):
+    """Describe why a URL's explicit port cannot be dialed, or return None.
+
+    Requests reads ``urlsplit(...).port`` only when it connects, so an
+    unparsable port surfaces later as a connection error instead of as the
+    argument mistake it is, and port ``0`` silently falls back to the scheme
+    default while still pointing the request at a loopback host — the smoke run
+    then talks to a different listener than the one it was given. Both are
+    refused before the wallet is loaded, and omitted or in-range ports are
+    left alone so the scheme default and IPv6 literals keep working.
+    """
+    try:
+        port = parsed.port
+    except ValueError:
+        return "has a port that is not a number"
+    if port is None:
+        return None
+    if not 1 <= port <= 65535:
+        return f"must use a port between 1 and 65535 (got {port}), or omit the port"
+    return None
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", required=True, help="Kite testnet paid GET endpoint")
@@ -133,6 +155,10 @@ def main(argv=None):
     try:
         url = urlsplit(args.url)
         rpc = urlsplit(args.rpc_url)
+        for parsed, name in ((url, "--url"), (rpc, "--rpc-url")):
+            problem = port_problem(parsed)
+            if problem:
+                parser.error(f"{name} {problem}")
         if not url.hostname or url.username is not None or url.fragment or not (
             url.scheme == "https" or url.scheme == "http" and url.hostname in {"localhost", "127.0.0.1", "::1"}
         ):

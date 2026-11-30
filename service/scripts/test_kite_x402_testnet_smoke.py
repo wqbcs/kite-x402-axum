@@ -4,6 +4,7 @@ import os
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from unittest.mock import patch
+from urllib.parse import urlsplit
 
 import requests
 from eth_account import Account
@@ -169,3 +170,54 @@ class TestnetSmokeTests(unittest.TestCase):
         self.paid_status = 302
         self.assertEqual(self.run_smoke(), (1, None))
         self.assertEqual(self.calls, [False, True])
+
+    def run_rejected(self, argv):
+        """Run main expecting an argument error, with any dialing forbidden."""
+        errors = io.StringIO()
+        with (
+            patch.dict(os.environ, {"X402_PRIVATE_KEY": self.account.key.hex()}),
+            patch.object(requests.Session, "get", side_effect=AssertionError("no paid request")),
+            patch.object(requests.Session, "post", side_effect=AssertionError("no RPC call")),
+            redirect_stdout(io.StringIO()),
+            redirect_stderr(errors),
+        ):
+            with self.assertRaises(SystemExit) as exited:
+                smoke.main(argv)
+        self.assertEqual(exited.exception.code, 2, "an argument error must exit 2")
+        return errors.getvalue()
+
+    def test_refuses_endpoint_ports_that_cannot_be_dialed(self):
+        base = ["--pay-to", PAYEE, "--amount", str(AMOUNT), "--expect-json", json.dumps(UPSTREAM)]
+        # Each of these is accepted by urlsplit, and Requests would either fall
+        # back to the scheme default (0) or fail only when it connects.
+        for bad in ("0", "65536", "abc", "1.5"):
+            with self.subTest(port=bad):
+                errors = self.run_rejected([
+                    "--url", f"http://127.0.0.1:{bad}/v1/smoke", "--rpc-url", smoke.RPC_URL, *base,
+                ])
+                self.assertIn("--url", errors)
+                self.assertIn("port", errors)
+            with self.subTest(rpc_port=bad):
+                errors = self.run_rejected([
+                    "--url", "http://127.0.0.1:8402/v1/smoke", "--rpc-url", f"https://rpc.example:{bad}", *base,
+                ])
+                self.assertIn("--rpc-url", errors)
+                self.assertIn("port", errors)
+
+    def test_port_checks_keep_omitted_valid_and_ipv6_ports(self):
+        for url in (
+            "http://127.0.0.1/v1/smoke",
+            "http://127.0.0.1:8402/v1/smoke",
+            "https://rpc.example:8545/",
+            "http://[::1]:8402/v1/smoke",
+            "https://[::1]:8545/",
+            smoke.RPC_URL,
+        ):
+            self.assertIsNone(smoke.port_problem(urlsplit(url)), url)
+        # The same helper is what rejects the malformed forms, so an in-range
+        # port never reports a problem and port zero always does.
+        self.assertEqual(
+            smoke.port_problem(urlsplit("http://127.0.0.1:0/v1/smoke")),
+            "must use a port between 1 and 65535 (got 0), or omit the port",
+        )
+
